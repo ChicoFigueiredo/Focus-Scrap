@@ -29,13 +29,13 @@ TUNEL_USER=tunel
 # FOCUS_PANEL_PORT do .env — é o pareamento que faz a coisa toda funcionar.
 PORTA=17788
 
-# Usuário e e-mail do certificado.
+# Quem digita a senha no navegador.
 USUARIO_PAINEL=chico
-EMAIL_CERT=fran.fig@gmail.com
+# (EMAIL_CERT, que só servia ao certbot, saiu: o Caddy emite o certificado sozinho.)
 
 # Par de chaves exclusivo do túnel, gerado no passo 1.
 CHAVE="$HOME/.ssh/focus_tunel"
 
-# Rotas que executam coisa na máquina de casa. Ficam em 403 no nginx: do tablet
-# se assiste e se marca aula como vista, não se dispara processo daqui.
-ROTAS_BLOQUEADAS='run|requeue|revelar|abrir|sincronizar'
+# As rotas que executam coisa na máquina de casa (run, requeue, revelar, abrir,
+# sincronizar) ficam em 403 no site do Caddy, em ../caddy/$DOMINIO.caddy: do
+# tablet se assiste e se marca aula como vista, não se dispara processo daqui.

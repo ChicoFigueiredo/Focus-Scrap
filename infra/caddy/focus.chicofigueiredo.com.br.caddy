@@ -1,0 +1,27 @@
+# Painel do focus-scrap, que roda em casa e chega por túnel SSH reverso (usuário
+# 'tunel', porta 17788). Senha em /etc/caddy/segredos/focus.auth.
+# O infra/remote/3-vps-caddy.sh copia este arquivo para /etc/caddy/sites/ na VPS.
+# 502 com o PC desligado é o esperado, não é falha da VPS.
+focus.chicofigueiredo.com.br {
+	import log
+
+	request_body {
+		max_size 16MiB
+	}
+
+	route {
+		# Rotas que disparam trabalho: de fora, não. 403 antes da senha, como no nginx.
+		@bloqueadas path_regexp ^/api/(run|requeue|revelar|abrir|sincronizar)$
+		respond @bloqueadas 403
+
+		import senha focus "focus-scrap"
+
+		reverse_proxy 127.0.0.1:17788 {
+			header_up X-Real-IP {remote_host}
+			flush_interval -1
+			transport http {
+				read_timeout 300s
+			}
+		}
+	}
+}

@@ -329,14 +329,14 @@ foco nunca é sobrescrito por baixo de quem está digitando.
 ## Assistir de fora de casa
 
 **https://focus.chicofigueiredo.com.br** — usuário `chico`, senha guardada no
-`.htpasswd` da VPS. Serve para assistir do tablet, de qualquer rede.
+`focus.auth` do Caddy na VPS. Serve para assistir do tablet, de qualquer rede.
 
 O painel continua rodando **só aqui**, em `127.0.0.1:17788`. Nada é copiado para
 o servidor: o vídeo sai do disco de casa na hora em que você aperta play. O que
 existe lá fora é um cano.
 
 ```
-tablet ──HTTPS──▶ nginx na VPS (SP) ──▶ 127.0.0.1:17788 (ponta do túnel)
+tablet ──HTTPS──▶ Caddy na VPS (SP) ──▶ 127.0.0.1:17788 (ponta do túnel)
                   (senha, TLS)               ▲
                                              │ túnel SSH reverso
                         casa ── ssh -R ──────┘   (focus-tunel.service)
@@ -348,7 +348,7 @@ Quem inicia a conexão é o PC de casa, saindo pela porta 22. Não há porta abe
 no roteador e não há IP fixo para manter — por isso funciona atrás do NAT da
 operadora.
 
-**A porta é fixa.** O túnel é um par de portas combinado de antemão, e o nginx
+**A porta é fixa.** O túnel é um par de portas combinado de antemão, e o Caddy
 lá fora faz proxy para a `17788`. Painel em outra porta = 502 no tablet. Por
 isso o `.env` traz `FOCUS_PANEL_PORT=17788`: com ele, `bun run panel` — sem flag
 nenhuma — já abre na porta certa. O que ainda pode acontecer é a `17788` estar
@@ -373,11 +373,11 @@ ninguém abrir terminal.
 |---|---|
 | DNS | `*.chicofigueiredo.com.br` → `191.252.219.183` (curinga: o nome resolve sem registro próprio) |
 | VPS (Locaweb, SP) | usuário `tunel`, sem shell, chave restrita a encaminhar só a 17788 |
-| VPS | site do nginx + senha bcrypt + cert do certbot |
+| VPS | site do Caddy (`/etc/caddy/sites/`) + senha bcrypt (`/etc/caddy/segredos/focus.auth`); o certificado o Caddy emite sozinho |
 | Aqui | `~/.ssh/focus_tunel`, e as unidades `focus-tunel` / `focus-painel` |
 
 **O que NÃO dá para fazer de fora:** `/api/run`, `/api/requeue`, `/api/revelar`,
-`/api/abrir` e `/api/sincronizar` respondem 403 no nginx. Do tablet dá para
+`/api/abrir` e `/api/sincronizar` respondem 403 no Caddy. Do tablet dá para
 assistir, ler transcrição e marcar aula como vista; disparar scrape ou abrir
 arquivo no Explorer, não. Se a senha vazar, o estrago é alguém ver o acervo —
 não rodar processo nesta máquina.

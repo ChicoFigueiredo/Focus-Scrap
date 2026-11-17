@@ -7,7 +7,7 @@ servidor nenhum: o vídeo sai do disco daqui no instante em que você aperta pla
 no tablet. O que existe lá fora é um cano com senha na ponta.
 
 ```
-tablet ──HTTPS──▶ nginx na VPS ──▶ 127.0.0.1:17788 (ponta do túnel)
+tablet ──HTTPS──▶ Caddy na VPS ──▶ 127.0.0.1:17788 (ponta do túnel)
                   (TLS + senha)              ▲
                                              │ túnel SSH reverso
                         casa ── ssh -R ──────┘   (focus-tunel.service)
@@ -22,7 +22,7 @@ operadora.
 ## A porta é fixa, e isso importa
 
 **Não basta dar `bun run panel` em qualquer porta.** O túnel é um par de portas
-decidido de antemão: `ssh -R 17788:127.0.0.1:17788`. O nginx da VPS faz
+decidido de antemão: `ssh -R 17788:127.0.0.1:17788`. O Caddy da VPS faz
 proxy para a `17788` **daquela ponta**, e a ponta despeja na `17788` **desta**.
 Painel em qualquer outra porta = o túnel entrega numa porta vazia = **502 no
 tablet**.
@@ -49,11 +49,13 @@ ss -lntp 'sport = :17788'
 O `./verificar.sh` detecta esse caso e diz em qual porta o painel foi parar.
 
 Mudar a porta: troque nos **dois** lugares (`.env` e `config.sh`) e rode
-`./3-vps-nginx.sh` e `./4-servico-local.sh` de novo.
+`./3-vps-caddy.sh` (e o `reverse_proxy` em `infra/caddy/focus.chicofigueiredo.com.br.caddy`)
+e `./4-servico-local.sh` de novo.
 
 ## Refazer do zero
 
-Pré-requisitos — na VPS: nginx, certbot com plugin nginx, `apache2-utils`,
+Pré-requisitos — na VPS: Caddy no host (instalado pelo repo da VPS, com o
+Caddyfile base e seus snippets), `apache2-utils` (só para gerar o hash bcrypt),
 OpenSSH 7.9+. No DNS: o nome já resolvendo para o IP da VPS (o passo 3
 confere e recusa seguir se não estiver). Aqui: systemd de usuário.
 
@@ -63,7 +65,7 @@ Ajuste `config.sh` e rode na ordem:
 cd infra/remote
 ./1-chave-local.sh      # par de chaves exclusivo do túnel
 ./2-vps-usuario.sh      # usuário 'tunel' na VPS, sem shell, chave trancada
-./3-vps-nginx.sh        # site, senha, certificado — imprime a senha no fim
+./3-vps-caddy.sh        # site e senha no Caddy — imprime a senha no fim
 ./4-servico-local.sh    # túnel e painel como serviços do systemd
 ./verificar.sh          # confere a corrente inteira
 ```
@@ -76,18 +78,19 @@ imprime a senha uma única vez — depois dela só resta o bcrypt na VPS.
 | `config.sh` | domínio, servidor, porta, usuário — a única coisa a editar |
 | `1-chave-local.sh` | gera `~/.ssh/focus_tunel` |
 | `2-vps-usuario.sh` | cria o usuário `tunel` com a chave restrita |
-| `3-vps-nginx.sh` | site do nginx, `htpasswd`, certbot |
+| `3-vps-caddy.sh` | copia o site para o Caddy, grava a senha (`focus.auth`), valida e recarrega |
 | `4-servico-local.sh` | escreve e liga o `focus-tunel` e o `focus-painel` |
 | `verificar.sh` | diagnóstico elo por elo |
-| `focus-nginx.conf` | cópia do que está na VPS, para leitura |
+| `../caddy/focus.chicofigueiredo.com.br.caddy` | o site do Caddy, copiado para `/etc/caddy/sites/` pelo passo 3 (sem segredo) |
 
 ## As três decisões que valem explicar
 
-**Por que não Caddy nem Docker.** A VPS já tinha nginx + certbot nas portas
-80/443 servindo vários sites. Caddy só poderia entrar *atrás* do nginx, fazendo o
-que o nginx já faz. Os scripts são aditivos: criam um arquivo novo em
-`sites-available`, passam por `nginx -t` e recarregam. Não leem nem editam
-configuração de outro site.
+**Por que Caddy no host, e não Docker.** A borda da VPS é um Caddy instalado no
+host, sob systemd, que emite o certificado de cada site sozinho (HTTP-01) e
+serve vários sites nas portas 80/443. A configuração de cada site mora no repo
+do app (`infra/caddy/<host>.caddy`); o passo 3 a copia para `/etc/caddy/sites/`,
+roda `caddy validate` e recarrega. Os scripts são aditivos: não leem nem editam
+a configuração de outro site. A decisão está no ADR 0003 do repo da VPS.
 
 **Por que um usuário sem shell.** A chave do túnel fica guardada num serviço que
 reconecta sozinho a noite toda. Ela é um par novo (não a sua chave de root) e no
@@ -97,7 +100,7 @@ posse dela, o que se alcança é um painel que ainda pede senha.
 
 **Por que só leitura de fora.** O painel dispara scrape, transcrição e abre
 arquivo no Explorer. Nada disso faz sentido a partir do tablet, e tudo isso é
-poder sobre a máquina de casa. Estas respondem 403 no nginx:
+poder sobre a máquina de casa. Estas respondem 403 no Caddy:
 
 ```
 /api/run  /api/requeue  /api/revelar  /api/abrir  /api/sincronizar
@@ -127,8 +130,8 @@ systemctl --user restart focus-tunel
 | Sintoma | Quase sempre é |
 |---|---|
 | **502** | túnel de pé, painel não. PC suspenso, painel parado, ou painel que pulou de porta |
-| **401 que não passa** | senha errada — `htpasswd -B /etc/nginx/focus.htpasswd chico` troca |
-| **503 / conexão recusada** | nginx fora do ar na VPS |
+| **401 que não passa** | senha errada — veja [Trocar a senha](#trocar-a-senha) |
+| **503 / conexão recusada** | Caddy fora do ar na VPS (`systemctl status caddy`) |
 | **tudo lento** | é o upload da sua internet: o vídeo sai do disco de casa em tempo real |
 
 **PC desligado ou suspenso = 502.** Não tem contorno: o acervo está aqui. O que
@@ -145,15 +148,18 @@ sudo loginctl enable-linger $USER
 ## Trocar a senha
 
 ```bash
-ssh root@ssh.chico-figueiredo.com.br htpasswd -B /etc/nginx/focus.htpasswd chico
+cd infra/remote && ./3-vps-caddy.sh 'a-senha-nova'   # ou sem argumento, para sortear
 ```
 
-Não precisa recarregar o nginx: o arquivo é lido a cada requisição.
+O script regrava `/etc/caddy/segredos/focus.auth` (`usuario hash-bcrypt`) e
+recarrega o Caddy. Não edite o arquivo à mão sem recarregar: o Caddy lê as
+senhas ao carregar a configuração (`systemctl reload caddy`).
 
 ## Certificado
 
-O certbot deixou a renovação agendada na própria VPS. Conferir:
+O Caddy emite e renova o certificado sozinho (HTTP-01), sem agendamento nosso.
+Conferir:
 
 ```bash
-ssh root@ssh.chico-figueiredo.com.br 'certbot certificates | grep -A2 focus'
+ssh root@ssh.chico-figueiredo.com.br 'journalctl -u caddy --no-pager | grep -i focus | tail'
 ```
