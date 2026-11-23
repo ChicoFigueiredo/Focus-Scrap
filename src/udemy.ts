@@ -58,14 +58,14 @@ async function logado(page: Page): Promise<boolean> {
   });
 }
 
-/** Abre o navegador e espera a pessoa entrar. Até 15 min. */
+/** Abre o navegador e espera a pessoa entrar. Até 30 min. */
 export async function udemyLogin(log: (m: string) => void = console.log): Promise<boolean> {
   const { ctx, page } = await abrir();
   try {
     await page.goto(`${BASE}/course/${slug()}/learn/`, { waitUntil: "domcontentloaded" });
     if (await logado(page)) { log("✓ já está logado na Udemy"); return true; }
     log("Navegador aberto. Entre na Udemy por lá — este programa não vê a senha.");
-    const limite = Date.now() + 15 * 60_000;
+    const limite = Date.now() + 30 * 60_000;
     while (Date.now() < limite) {
       await page.waitForTimeout(3000);
       if (page.isClosed()) break;
@@ -74,7 +74,7 @@ export async function udemyLogin(log: (m: string) => void = console.log): Promis
         return true;
       }
     }
-    log("✗ não detectei login em 15 min");
+    log("✗ não detectei login em 30 min");
     return false;
   } finally {
     await ctx.close().catch(() => undefined);
