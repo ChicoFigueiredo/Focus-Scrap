@@ -201,6 +201,7 @@ function mudarTema(chave){
 
 <header>
   <h1>focus-scrap</h1>
+  <select id="curso" onchange="trocarCurso(this.value)" title="Curso"></select>
   <select id="combo" onchange="escolher(this.value)"></select>
   <span style="flex:1"></span>
   <span class="tag" id="fila" style="color:var(--pend)"></span>
@@ -242,6 +243,15 @@ $('#tema').value = document.documentElement.dataset.tema;
 
 async function carregar(){
   dados = await (await fetch('/api/tudo')).json();
+  // O curso é do servidor, não da aba: se outro aparelho trocou o combo, esta
+  // aba passa a mostrar o curso novo e reabre a última tela salva nele.
+  if (dados.curso !== cursoAtual){
+    cursoAtual = dados.curso;
+    fila = lerFila();
+    discAtual = null; itemAtual = null; restaurou = false;
+    $('#conteudo').innerHTML = '<div class="vazio">Escolha uma aula na árvore à esquerda.</div>';
+  }
+  pintarCursos();
   prog = dados.progresso || {};
   notas = dados.notas || {};
   prefs = dados.prefs || {};
@@ -265,6 +275,18 @@ async function carregar(){
 }
 
 function disc(){ return dados.disciplinas.find(d => d.id === discAtual); }
+
+function pintarCursos(){
+  $('#curso').innerHTML = (dados.cursos||[]).map(c =>
+    '<option value="'+esc(c.id)+'"'+(c.id===cursoAtual?' selected':'')+'>'+esc(c.nome)+'</option>').join('');
+}
+async function trocarCurso(id){
+  // Empurra o que está na fila antes: ela pertence ao curso que está saindo.
+  await sincronizarFila();
+  const r = await (await fetch('/api/curso?id='+encodeURIComponent(id), {method:'POST'})).json();
+  if (!r.ok){ alert(r.msg); $('#curso').value = cursoAtual; return; }
+  await carregar();
+}
 
 function pintarCombo(){
   // A entrada dos escritos vem primeiro, como a pasta 00- no disco.
@@ -296,15 +318,19 @@ function escolher(id){ discAtual = id === 'escritos' ? 'escritos' : Number(id); 
 // aparelho — e é por isso que dá para chamar de tempos em tempos sem inventar
 // uma segunda rota só de leitura.
 const CHAVE_FILA = 'focus.fila';
+// Uma fila por curso. Marketing digital fica com a chave de sempre, para não
+// perder o que já estava enfileirado antes do seletor existir.
+let cursoAtual = null;
+const chaveFila = () => !cursoAtual || cursoAtual === 'marketing' ? CHAVE_FILA : CHAVE_FILA + '.' + cursoAtual;
 let fila = [];
 let sincronizando = false;
 
 function lerFila(){
-  try { const f = JSON.parse(localStorage.getItem(CHAVE_FILA)); return Array.isArray(f) ? f : []; }
+  try { const f = JSON.parse(localStorage.getItem(chaveFila())); return Array.isArray(f) ? f : []; }
   catch { return []; }
 }
 function gravarFila(){
-  try { localStorage.setItem(CHAVE_FILA, JSON.stringify(fila)); } catch {}
+  try { localStorage.setItem(chaveFila(), JSON.stringify(fila)); } catch {}
 }
 
 /** Muda o estado local do jeito que o servidor mudaria — para a tela não esperar. */
@@ -342,7 +368,10 @@ async function sincronizarFila(puxar){
   const enviadas = fila.length;
   try {
     const r = await fetch('/api/sync', {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ops: fila.slice(0, enviadas)})});
+      body: JSON.stringify({ops: fila.slice(0, enviadas), curso: cursoAtual})});
+    // 409: o servidor está em outro curso. A fila fica guardada para quando
+    // ele voltar, e a tela passa para o curso de lá.
+    if (r.status === 409){ sincronizando = false; await carregar(); return; }
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     // Só o que foi enviado sai da fila: o que entrou durante a viagem fica.

@@ -15,14 +15,15 @@ import type { Database } from "bun:sqlite";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { BASE_DIR, CURSO_PASTA, PANEL_HOST, REPOSITORY } from "./config.ts";
-import { COPIA_PATH, sincronizarCopia } from "./backup.ts";
+import { BASE_DIR, CURSO, CURSO_PASTA, PANEL_HOST, REPOSITORY, ativarCurso } from "./config.ts";
+import { CURSOS, acharCurso, salvarAtivo, type Plataforma } from "./cursos.ts";
+import { copiaPath, sincronizarCopia } from "./backup.ts";
 import { ARQ_INDICE, ARQ_TRANSCRICAO, PASTA as PASTA_ESCRITOS, arqDisciplina } from "./escritos.ts";
 import { lerTrechos, srtParaVtt } from "./legenda.ts";
 import { abrirNoSistema, caminhoDoItem, caminhoLegivel, diario, revelar } from "./revelar.ts";
 import { PAGINA } from "./panel-ui.ts";
 import {
-  aplicarSync, lerNotas, lerPrefs, lerProgresso, log, reenfileirar, stats,
+  aplicarSync, connect, destravar, lerNotas, lerPrefs, lerProgresso, log, reenfileirar, stats,
   type OpSync,
 } from "./db.ts";
 
@@ -34,7 +35,15 @@ import {
  * painel justamente enquanto há o que mostrar. Cada tarefa escreve no mesmo
  * SQLite, então o progresso aparece na atualização seguinte.
  */
-const TAREFAS: Record<string, { rotulo: string; dica: string; cmd: string[] }> = {
+interface Tarefa {
+  rotulo: string;
+  dica: string;
+  cmd: string[];
+  /** Plataformas em que a tarefa faz sentido. Sem o campo: só a Focus. */
+  plataformas?: Plataforma[];
+}
+
+const TAREFAS: Record<string, Tarefa> = {
   login: {
     rotulo: "Login",
     dica: "Renova a sessão nos dois sistemas. Use quando o catálogo reclamar de sessão expirada.",
@@ -95,7 +104,24 @@ const TAREFAS: Record<string, { rotulo: string; dica: string; cmd: string[] }> =
     dica: "Abre cada arquivo capturado (ffprobe, %PDF) e reenfileira o que não passar.",
     cmd: ["uv", "run", "python", "-m", "focus.verify"],
   },
+  // --- Udemy ---------------------------------------------------------------
+  // Login sempre com o navegador VISÍVEL: quem digita a senha é você, e o
+  // programa só guarda a sessão (cookies) em state/udemy_state.json.
+  "udemy-login": {
+    rotulo: "Entrar na Udemy",
+    dica: "Abre o navegador visível na Udemy para você entrar. Nenhuma senha passa pelo programa.",
+    cmd: ["bun", "run", "src/cli.ts", "udemy-login"],
+    plataformas: ["udemy"],
+  },
+  "udemy-catalogar": {
+    rotulo: "Catalogar e baixar o permitido",
+    dica: "Lê o currículo, confere se os vídeos têm DRM e baixa só o que vem sem proteção: anexos, textos e legendas.",
+    cmd: ["bun", "run", "src/cli.ts", "udemy"],
+    plataformas: ["udemy"],
+  },
 };
+
+const tarefaDoCurso = (t: Tarefa) => (t.plataformas ?? ["focus"]).includes(CURSO.plataforma);
 
 /** Quantas linhas de saída guardar por tarefa. */
 const LINHAS_LOG = 200;
@@ -113,6 +139,7 @@ const rodando = new Map<string, Execucao>();
 function disparar(db: Database, nome: string): { ok: boolean; msg: string } {
   const t = TAREFAS[nome];
   if (!t) return { ok: false, msg: `tarefa desconhecida: ${nome}` };
+  if (!tarefaDoCurso(t)) return { ok: false, msg: `${t.rotulo} não se aplica a ${CURSO.nome}` };
   // Uma execução por tarefa: dois `media` simultâneos brigariam pelo mesmo
   // arquivo parcial, e dois `scrape` abririam Chromium em dobro.
   if (rodando.has(nome)) return { ok: false, msg: `${t.rotulo} já está rodando` };
@@ -120,7 +147,12 @@ function disparar(db: Database, nome: string): { ok: boolean; msg: string } {
   // stderr redirecionado para o stdout: assim o painel mostra também o erro do
   // yt-dlp e do Playwright, que é onde a causa costuma estar. Deixar stderr em
   // "pipe" sem leitor travaria o filho quando o buffer enchesse.
-  const proc = Bun.spawn(t.cmd, { cwd: BASE_DIR, stdout: "pipe", stderr: "pipe" });
+  // FOCUS_CURSO fixa o curso no filho: se alguém trocar o combo depois, a
+  // tarefa continua no curso em que foi disparada.
+  const proc = Bun.spawn(t.cmd, {
+    cwd: BASE_DIR, stdout: "pipe", stderr: "pipe",
+    env: { ...process.env, FOCUS_CURSO: CURSO.id },
+  });
   const exec: Execucao = { desde: Date.now(), proc, linhas: [], resto: "" };
   rodando.set(nome, exec);
   log(db, "info", "painel", `${t.rotulo}: iniciado — ${t.cmd.join(" ")}`);
@@ -166,7 +198,7 @@ function disparar(db: Database, nome: string): { ok: boolean; msg: string } {
 }
 
 function estadoTarefas() {
-  return Object.entries(TAREFAS).map(([nome, t]) => {
+  return Object.entries(TAREFAS).filter(([, t]) => tarefaDoCurso(t)).map(([nome, t]) => {
     const e = rodando.get(nome);
     return {
       nome, rotulo: t.rotulo, dica: t.dica,
@@ -281,6 +313,7 @@ function disciplinas(db: Database) {
 
 /** Estado da cópia do banco no acervo, para o painel mostrar sem esconder nada. */
 async function estadoSincronizacao() {
+  const COPIA_PATH = copiaPath();
   if (!existsSync(COPIA_PATH)) return { existe: false, bytes: 0, desdeMs: null, caminho: COPIA_PATH };
   const st = statSync(COPIA_PATH);
   return {
@@ -418,6 +451,8 @@ function iniciar(db: Database, porta: number): void {
 
       if (rota === "/api/tudo") {
         return Response.json({
+          curso: CURSO.id,
+          cursos: CURSOS.map((c) => ({ id: c.id, nome: c.nome, plataforma: c.plataforma, url: c.url ?? null })),
           disciplinas: disciplinas(db),
           stats: stats(db),
           arvore: arvore(db),
@@ -442,9 +477,13 @@ function iniciar(db: Database, porta: number): void {
       // Reenviar o mesmo lote é inofensivo: toda operação é "deixe assim", e
       // não "some mais um". Por isso o cliente pode tentar de novo sem pensar.
       if (rota === "/api/sync" && req.method === "POST") {
-        const corpo = await req.json().catch(() => null) as { ops?: OpSync[] } | null;
+        const corpo = await req.json().catch(() => null) as { ops?: OpSync[]; curso?: string } | null;
         if (!corpo || !Array.isArray(corpo.ops))
           return Response.json({ ok: false, msg: "fila inválida" }, { status: 400 });
+        // Fila de outro curso (o combo mudou em outro aparelho): recusa sem
+        // aplicar, e o cliente guarda as operações até voltar àquele curso.
+        if (corpo.curso && corpo.curso !== CURSO.id)
+          return Response.json({ ok: false, msg: "curso trocado", curso: CURSO.id }, { status: 409 });
         const r = aplicarSync(db, corpo.ops);
         // Devolve o estado fresco junto: quem acabou de sincronizar já recebe o
         // que os outros aparelhos gravaram, sem uma segunda viagem.
@@ -452,6 +491,26 @@ function iniciar(db: Database, porta: number): void {
           ok: true, ...r,
           progresso: lerProgresso(db), notas: lerNotas(db), prefs: lerPrefs(db),
         });
+      }
+
+      // Troca de curso pelo combo. Fecha o banco do curso atual (com a cópia
+      // em dia) e abre o do novo; os caminhos do acervo mudam junto, porque
+      // `config.ts` exporta ligações vivas. Recusa com tarefa rodando: ela
+      // está escrevendo no banco do curso em que foi disparada.
+      if (rota === "/api/curso" && req.method === "POST") {
+        const novo = acharCurso(url.searchParams.get("id"));
+        if (!novo) return Response.json({ ok: false, msg: "curso desconhecido" }, { status: 400 });
+        if (novo.id === CURSO.id) return Response.json({ ok: true, curso: CURSO.id });
+        if (rodando.size > 0)
+          return Response.json({ ok: false, msg: "espere as tarefas em andamento terminarem" }, { status: 409 });
+        sincronizarCopia(db);
+        db.close();
+        ativarCurso(novo);
+        salvarAtivo(novo.id);
+        db = connect();
+        destravar(db);
+        log(db, "info", "painel", `curso ativo: ${novo.nome}`);
+        return Response.json({ ok: true, curso: novo.id });
       }
 
       if (rota === "/api/sincronizar" && req.method === "POST") {

@@ -19,13 +19,14 @@
  * uma cópia interrompida a meio nunca substitui a anterior, que ainda era boa.
  */
 import { existsSync, renameSync, statSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Database } from "bun:sqlite";
 
-import { REPOSITORY } from "./config.ts";
+import { DB_PATH, REPOSITORY } from "./config.ts";
 import { log } from "./db.ts";
 
-export const COPIA_PATH = join(REPOSITORY, "focus.db");
+/** Muda junto com o curso ativo — por isso função, e não constante. */
+export const copiaPath = () => join(REPOSITORY, basename(DB_PATH));
 
 export interface Sincronizado {
   ok: boolean;
@@ -37,6 +38,7 @@ export interface Sincronizado {
 
 export function sincronizarCopia(db: Database): Sincronizado {
   const inicio = Date.now();
+  const COPIA_PATH = copiaPath();
   const tmp = `${COPIA_PATH}.tmp`;
   try {
     // VACUUM INTO recusa escrever num arquivo que já existe.

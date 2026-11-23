@@ -8,22 +8,35 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { cursoInicial, type Curso } from "./cursos.ts";
+
 // --- Caminhos -----------------------------------------------------------
 export const BASE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
-export const DB_PATH = join(BASE_DIR, "focus.db");
 export const STATE_DIR = join(BASE_DIR, "state");
-/** symlink → /mnt/e/Marketing/Focus */
-export const REPOSITORY = join(BASE_DIR, "repository");
 
-/**
- * Pasta do curso dentro do acervo.
- *
- * Não é derivável: o nome oficial é "Marketing Digital e Storytelling orientado
- * a Tecnologias da Web", e quem organizou o disco abreviou à mão. Respeitar o
- * que já existe importa mais do que gerar um nome novo e bonito — senão o
- * acervo racha em duas pastas.
- */
-export const CURSO_PASTA = process.env.FOCUS_CURSO_PASTA ?? "Marketing.Digital-Storytelling-Web";
+// --- Curso ativo ----------------------------------------------------------
+// Os três caminhos abaixo dependem do curso (ver src/cursos.ts). São `let` de
+// propósito: módulos ES exportam ligações vivas, então quando o painel troca
+// de curso com `ativarCurso`, quem importou `REPOSITORY` já enxerga o novo
+// valor na próxima leitura — sem reiniciar o processo.
+//
+// Marketing digital (o padrão) continua com os mesmos valores de sempre:
+// focus.db na raiz, acervo em /mnt/e/Marketing/Focus (o symlink `repository`
+// aponta para lá) e a pasta abreviada à mão por quem organizou o disco —
+// respeitar o que já existe importa mais do que gerar um nome novo, senão o
+// acervo racha em duas pastas.
+export let CURSO: Curso = cursoInicial();
+export let DB_PATH = "";
+export let REPOSITORY = "";
+export let CURSO_PASTA = "";
+
+export function ativarCurso(c: Curso): void {
+  CURSO = c;
+  DB_PATH = join(BASE_DIR, c.banco);
+  REPOSITORY = c.id === "marketing" ? join(BASE_DIR, "repository") : c.repositorio;
+  CURSO_PASTA = c.id === "marketing" ? (process.env.FOCUS_CURSO_PASTA ?? c.pasta) : c.pasta;
+}
+ativarCurso(CURSO);
 
 // --- Alvos --------------------------------------------------------------
 // Dois sistemas distintos, sessões independentes, MESMAS credenciais:

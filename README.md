@@ -407,3 +407,22 @@ não rodar processo nesta máquina.
 
 > Uso responsável: baixa conteúdo da conta autenticada do próprio usuário, com
 > rate-limit e de forma incremental. Não redistribui.
+
+## Vários cursos (combo no painel)
+
+A lista fica em `cursos.json`, lida pelos dois lados. **Marketing digital** é o
+primeiro e o padrão, e continua exatamente como antes (`focus.db`, acervo em
+`/mnt/e/Marketing/Focus`). O combo ao lado do título troca o curso ativo do
+painel — banco e acervo mudam juntos, sem reiniciar — e a escolha fica em
+`state/curso_ativo`, valendo também para o terminal (`FOCUS_CURSO=<id>` força
+outro curso num comando só). Com tarefa rodando, a troca é recusada.
+
+O curso de piano (Udemy) vive em `/mnt/e2/Musica/Curso-Piano-1`, com banco
+`piano-1.db`. Duas tarefas próprias:
+
+- `bun run src/cli.ts udemy-login` — abre o Chrome **visível**; você entra, o
+  programa nunca vê a senha. A sessão fica no perfil `state/udemy-perfil`.
+- `bun run src/cli.ts udemy` — lê o currículo, registra quais vídeos têm DRM
+  e baixa **só** o que a Udemy entrega como arquivo: legendas, anexos e
+  artigos, mais um `00 - Índice do curso.md`. Vídeo não é baixado (com ou sem
+  DRM): para assistir offline, use o app oficial da Udemy.

@@ -11,7 +11,8 @@ import { gerarEscritos } from "./escritos.ts";
 import { capturarLivros } from "./livro.ts";
 import { comErro, scrape } from "./scrape.ts";
 import { servir } from "./panel.ts";
-import { PANEL_PORT, type Target } from "./config.ts";
+import { udemyCatalogar, udemyLogin } from "./udemy.ts";
+import { CURSO, PANEL_PORT, type Target } from "./config.ts";
 
 /** Sincroniza a cópia no acervo antes de fechar — "sempre" inclui aqui. */
 function fechar(db: Database): void {
@@ -44,6 +45,10 @@ function report(r: LoginResult): void {
     for (const c of r.apiCalls) console.log("    ", c);
   }
 }
+
+// Diz em qual curso o comando vai mexer: a escolha do combo do painel fica
+// salva e vale também para o terminal.
+if (command && command !== "panel") console.error(`curso: ${CURSO.nome}`);
 
 switch (command) {
   case "login": {
@@ -174,6 +179,20 @@ switch (command) {
     break;
   }
 
+  case "udemy-login": {
+    if (CURSO.plataforma !== "udemy") { console.error(`curso ativo (${CURSO.nome}) não é da Udemy — use FOCUS_CURSO=piano-1`); process.exit(1); }
+    process.exit((await udemyLogin()) ? 0 : 1);
+  }
+
+  case "udemy": {
+    if (CURSO.plataforma !== "udemy") { console.error(`curso ativo (${CURSO.nome}) não é da Udemy — use FOCUS_CURSO=piano-1`); process.exit(1); }
+    const r = await udemyCatalogar();
+    console.log(`\n${r.curso}: ${r.aulas} aula(s), ${r.videos} vídeo(s) — ${r.videosComDrm} com DRM, ${r.videosSemDrm} sem DRM (vídeos não são baixados)`);
+    console.log(`${r.arquivos.length} arquivo(s) gravado(s) em ${r.arquivos.length ? r.arquivos.at(-1) : "-"}`);
+    for (const p of r.pulados) console.log(" ⚠", p);
+    process.exit(0);
+  }
+
   case "panel": {
     const db = connect();
     destravar(db);
@@ -182,7 +201,7 @@ switch (command) {
   }
 
   default: {
-    console.error("uso: bun run <login|scrape|scan|status|panel|requeue|explore|assistir|faltando|livros|escritos>");
+    console.error("uso: bun run <login|scrape|scan|status|panel|requeue|explore|assistir|faltando|livros|escritos|udemy-login|udemy>");
     console.error("     --enrollment <id>   matrícula (padrão 28859)");
     console.error("     --disciplina <id>   restringe a uma disciplina");
     console.error("     --com-erro          só as disciplinas com item em erro");

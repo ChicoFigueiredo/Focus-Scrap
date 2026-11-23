@@ -13,7 +13,7 @@ import time
 
 from . import config, db
 
-COPIA_PATH = config.REPOSITORY / "focus.db"
+COPIA_PATH = config.REPOSITORY / config.DB_PATH.name
 
 
 def sincronizar_copia(conn: sqlite3.Connection) -> dict:

@@ -11,9 +11,7 @@ from pathlib import Path
 # --- Caminhos ------------------------------------------------------------
 BASE_DIR = Path(__file__).resolve().parent.parent.parent   # raiz do projeto
 ENV_FILE = BASE_DIR / ".env"
-DB_PATH = BASE_DIR / "focus.db"
 STATE_DIR = BASE_DIR / "state"
-REPOSITORY = BASE_DIR / "repository"                        # symlink -> /mnt/e/Marketing/Focus
 
 
 def _load_env(path: Path = ENV_FILE) -> dict[str, str]:
@@ -33,6 +31,31 @@ def _load_env(path: Path = ENV_FILE) -> dict[str, str]:
 
 
 ENV = _load_env()
+
+# --- Curso ativo -----------------------------------------------------------
+# Mesma regra de src/cursos.ts: FOCUS_CURSO > state/curso_ativo > padrão do
+# cursos.json. Marketing digital mantém focus.db e o symlink `repository`.
+import json as _json
+
+_CURSOS = _json.loads((BASE_DIR / "cursos.json").read_text(encoding="utf-8"))
+
+
+def _curso_ativo() -> dict:
+    por_id = {c["id"]: c for c in _CURSOS["cursos"]}
+    salvo = STATE_DIR / "curso_ativo"
+    for cid in (
+        os.environ.get("FOCUS_CURSO"),
+        salvo.read_text(encoding="utf-8").strip() if salvo.exists() else None,
+        _CURSOS["padrao"],
+    ):
+        if cid in por_id:
+            return por_id[cid]
+    return _CURSOS["cursos"][0]
+
+
+CURSO = _curso_ativo()
+DB_PATH = BASE_DIR / CURSO["banco"]
+REPOSITORY = (BASE_DIR / "repository") if CURSO["id"] == "marketing" else Path(CURSO["repositorio"])
 
 # --- Download ------------------------------------------------------------
 # mp4 até 720p: bom para transcrição e arquivo enxuto.

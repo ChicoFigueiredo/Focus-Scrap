@@ -1,0 +1,22 @@
+{
+  "padrao": "marketing",
+  "cursos": [
+    {
+      "id": "marketing",
+      "nome": "Marketing digital",
+      "plataforma": "focus",
+      "repositorio": "/mnt/e/Marketing/Focus",
+      "pasta": "Marketing.Digital-Storytelling-Web",
+      "banco": "focus.db"
+    },
+    {
+      "id": "piano-1",
+      "nome": "Curso de Piano (Luciano Alves)",
+      "plataforma": "udemy",
+      "url": "https://www.udemy.com/course/curso-de-piano-luciano-alves/",
+      "repositorio": "/mnt/e2/Musica/Curso-Piano-1",
+      "pasta": ".",
+      "banco": "piano-1.db"
+    }
+  ]
+}
