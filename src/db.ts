@@ -14,7 +14,7 @@ import { Database } from "bun:sqlite";
 import { DB_PATH } from "./config.ts";
 
 export type Status = "pending" | "running" | "done" | "error" | "skipped";
-export type Kind = "video" | "pdf" | "livro";
+export type Kind = "video" | "pdf" | "livro" | "texto";
 
 export interface Item {
   id: number;

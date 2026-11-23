@@ -73,6 +73,7 @@ const TAREFAS: Record<string, Tarefa> = {
     rotulo: "Reenfileirar transcrições",
     dica: "Devolve para a GPU as transcrições que falharam.",
     cmd: ["bun", "run", "src/cli.ts", "requeue", "--transcribe"],
+    plataformas: ["focus", "udemy"],
   },
   scan: {
     rotulo: "Reconciliar disco",
@@ -83,6 +84,7 @@ const TAREFAS: Record<string, Tarefa> = {
     rotulo: "Baixar e transcrever",
     dica: "Consome a fila: baixa vídeo e material, e transcreve o que não tem legenda.",
     cmd: ["uv", "run", "python", "-m", "focus.worker"],
+    plataformas: ["focus", "udemy"],
   },
   "media-sem-gpu": {
     rotulo: "Só baixar",
@@ -98,25 +100,22 @@ const TAREFAS: Record<string, Tarefa> = {
     rotulo: "Gerar Materiais Escritos",
     dica: "Monta 00-Materiais Escritos: índice dos PDFs + transcrição de todas as aulas em texto corrido.",
     cmd: ["bun", "run", "src/cli.ts", "escritos"],
+    plataformas: ["focus", "udemy"],
   },
   verify: {
     rotulo: "Conferir integridade",
     dica: "Abre cada arquivo capturado (ffprobe, %PDF) e reenfileira o que não passar.",
     cmd: ["uv", "run", "python", "-m", "focus.verify"],
+    plataformas: ["focus", "udemy"],
   },
   // --- Udemy ---------------------------------------------------------------
-  // Login sempre com o navegador VISÍVEL: quem digita a senha é você, e o
-  // programa só guarda a sessão (cookies) em state/udemy_state.json.
-  "udemy-login": {
-    rotulo: "Entrar na Udemy",
-    dica: "Abre o navegador visível na Udemy para você entrar. Nenhuma senha passa pelo programa.",
-    cmd: ["bun", "run", "src/cli.ts", "udemy-login"],
-    plataformas: ["udemy"],
-  },
-  "udemy-catalogar": {
-    rotulo: "Catalogar e baixar o permitido",
-    dica: "Lê o currículo, confere se os vídeos têm DRM e baixa só o que vem sem proteção: anexos, textos e legendas.",
-    cmd: ["bun", "run", "src/cli.ts", "udemy"],
+  // A captura da Udemy não roda daqui: o Cloudflare barra o navegador
+  // automatizado. O catálogo e os arquivos vêm do Chrome da pessoa; o painel só
+  // importa o que está no disco e cuida do resto (transcrição, escritos).
+  "udemy-importar": {
+    rotulo: "Importar do disco",
+    dica: "Monta seções, aulas, PDFs e textos no banco a partir do catálogo e do que já está no acervo. Rode de novo depois de baixar mais aulas.",
+    cmd: ["bun", "run", "src/cli.ts", "udemy-importar"],
     plataformas: ["udemy"],
   },
 };
@@ -211,7 +210,7 @@ function estadoTarefas() {
 
 const TIPOS: Record<string, string> = {
   ".mp4": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",
-  ".pdf": "application/pdf", ".srt": "text/plain; charset=utf-8",
+  ".pdf": "application/pdf", ".html": "text/html; charset=utf-8", ".srt": "text/plain; charset=utf-8",
   ".vtt": "text/vtt; charset=utf-8", ".txt": "text/plain; charset=utf-8",
 };
 
@@ -232,7 +231,11 @@ function servirArquivo(relPath: string, req: Request): Response {
 
   if (!range) {
     return new Response(Bun.file(alvo), {
-      headers: { "Content-Type": tipo, "Content-Length": String(tamanho), "Accept-Ranges": "bytes" },
+      headers: {
+        "Content-Type": tipo, "Content-Length": String(tamanho), "Accept-Ranges": "bytes",
+        // HTML do acervo (artigos da Udemy) abre no iframe do painel: sem script.
+        ...(tipo.startsWith("text/html") ? { "Content-Security-Policy": "script-src 'none'" } : {}),
+      },
     });
   }
 

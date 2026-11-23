@@ -18,6 +18,9 @@ dependencies = [
 gpu = [
     "faster-whisper>=1.0",
     "torch",
+    # ctranslate2 (motor do faster-whisper) é compilado para CUDA 12; o torch
+    # atual traz CUDA 13. Sem a cuBLAS 12 a transcrição falha em libcublas.so.12.
+    "nvidia-cublas-cu12",
 ]
 
 [tool.uv]

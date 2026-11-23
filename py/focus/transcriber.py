@@ -19,9 +19,30 @@ from pathlib import Path
 from . import config, db
 
 
+def _precarregar_cuda() -> None:
+    """Carrega as bibliotecas CUDA que vêm em pacotes pip (nvidia-*) antes do
+    ctranslate2 procurá-las. Ele faz `dlopen("libcublas.so.12")` pelo nome, e
+    o diretório do pacote não está no LD_LIBRARY_PATH — mas uma biblioteca já
+    carregada no processo é encontrada pelo nome. Sem isto: "libcublas.so.12 is
+    not found"."""
+    import ctypes
+    import glob
+    import site
+
+    for base in site.getsitepackages():
+        for padrao in ("nvidia/cublas/lib/libcublasLt.so.12", "nvidia/cublas/lib/libcublas.so.12",
+                       "nvidia/cudnn/lib/libcudnn*.so.9"):
+            for arq in sorted(glob.glob(f"{base}/{padrao}")):
+                try:
+                    ctypes.CDLL(arq, mode=ctypes.RTLD_GLOBAL)
+                except OSError:
+                    pass
+
+
 def _carregar_modelo():
     """Importa em tempo de uso: sem o extra `gpu` instalado isto falha, e falhar
     aqui é melhor do que impedir o downloader de rodar."""
+    _precarregar_cuda()
     from faster_whisper import BatchedInferencePipeline, WhisperModel
 
     modelo = WhisperModel(config.WHISPER_MODEL, device="cuda", compute_type=config.WHISPER_COMPUTE)

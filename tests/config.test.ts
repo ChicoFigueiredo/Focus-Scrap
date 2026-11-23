@@ -18,9 +18,11 @@ describe("config", () => {
     expect(config.STORAGE_STATE.portal).not.toBe(config.STORAGE_STATE.ava);
   });
 
-  test("o symlink repository aponta para o disco de estudo", () => {
+  test("o acervo do curso ativo existe e é o do cursos.json", () => {
+    // Marketing usa o symlink `repository` → /mnt/e/Marketing/Focus; o curso
+    // ativo depende da última escolha no combo do painel.
     expect(existsSync(config.REPOSITORY)).toBe(true);
-    expect(realpathSync(config.REPOSITORY)).toBe("/mnt/e/Marketing/Focus");
+    expect(realpathSync(config.REPOSITORY)).toBe(config.CURSO.repositorio);
   });
 
   test("requireCredentials falha com mensagem útil enquanto o .env não tem login", () => {
