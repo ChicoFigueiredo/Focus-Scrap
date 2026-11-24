@@ -418,6 +418,27 @@ function explicarFalhaDeRede(e: unknown, porta: number): never {
   throw e;
 }
 
+const PWA_DIR = join(BASE_DIR, "pwa");
+const PWA_TIPOS: Record<string, string> = {
+  ".js": "text/javascript; charset=utf-8", ".webmanifest": "application/manifest+json",
+  ".png": "image/png", ".svg": "image/svg+xml",
+};
+
+function servirPwa(rota: string): Response {
+  const nome = rota === "/sw.js" ? "sw.js" : rota.slice("/pwa/".length);
+  if (!/^[\w.-]+$/.test(nome)) return new Response("não encontrado", { status: 404 });
+  const arq = join(PWA_DIR, nome);
+  if (!existsSync(arq)) return new Response("não encontrado", { status: 404 });
+  const ext = nome.slice(nome.lastIndexOf("."));
+  return new Response(readFileSync(arq), {
+    headers: {
+      "Content-Type": PWA_TIPOS[ext] ?? "application/octet-stream",
+      // O SW precisa ser revalidado sempre, senão uma versão nova demora a chegar.
+      "Cache-Control": nome === "sw.js" ? "no-cache" : "public, max-age=86400",
+    },
+  });
+}
+
 /** Quantas portas consecutivas tentar a partir da pedida antes de desistir. */
 const TENTATIVAS_PORTA = 20;
 
@@ -449,6 +470,11 @@ function iniciar(db: Database, porta: number): void {
     async fetch(req) {
       const url = new URL(req.url);
       const rota = url.pathname;
+
+      // PWA: manifesto, ícones e service worker. O SW sai da raiz ("/sw.js")
+      // porque o escopo dele é a pasta de onde é servido — em /pwa/ ele só
+      // controlaria /pwa/*.
+      if (rota === "/sw.js" || rota.startsWith("/pwa/")) return servirPwa(rota);
 
       if (rota === "/") return new Response(PAGINA, { headers: { "Content-Type": "text/html; charset=utf-8" } });
 

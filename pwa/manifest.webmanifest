@@ -1,0 +1,19 @@
+{
+  "name": "focus-scrap — cursos",
+  "short_name": "Cursos",
+  "description": "Acervo de cursos: vídeos, transcrições e materiais.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "pt-BR",
+  "background_color": "#f6f7f9",
+  "theme_color": "#1f3a8a",
+  "icons": [
+    { "src": "/pwa/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa/icone-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/pwa/icone.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

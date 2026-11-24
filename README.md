@@ -426,3 +426,12 @@ O curso de piano (Udemy) vive em `/mnt/e2/Musica/Curso-Piano-1`, com banco
   e baixa **só** o que a Udemy entrega como arquivo: legendas, anexos e
   artigos, mais um `00 - Índice do curso.md`. Vídeo não é baixado (com ou sem
   DRM): para assistir offline, use o app oficial da Udemy.
+
+## Instalar como aplicativo (PWA)
+
+O painel é um PWA: manifesto e ícones em `pwa/`, service worker servido em
+`/sw.js`. Abra https://focus.chicofigueiredo.com.br (ou `localhost`) e use
+"Instalar app" no Chrome/Edge, ou "Adicionar à tela de início" no
+celular/tablet. O service worker guarda só a página e os ícones; vídeos,
+legendas e a API continuam vindo da rede, e o que for marcado sem conexão
+espera na fila de sincronização da própria página.

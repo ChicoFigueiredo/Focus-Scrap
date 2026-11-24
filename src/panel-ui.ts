@@ -13,6 +13,16 @@
 export const PAGINA = `
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>focus-scrap</title>
+<!-- PWA: instalável no celular/tablet e no desktop. "use-credentials" porque o
+     site publicado fica atrás de login (basic auth no Caddy): sem isso o
+     navegador busca o manifesto sem credencial e leva 401. -->
+<link rel="manifest" href="/pwa/manifest.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="#1f3a8a">
+<link rel="icon" href="/pwa/icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cursos">
 <style>
  /* Os 12 temas só trocam bg/card/linha/txt/fraco/ac/realce — ok/erro/pend ficam
     fixos de propósito (sempre verde/vermelho/âmbar), pra não ter que validar
@@ -1118,4 +1128,7 @@ addEventListener('visibilitychange', () => { if (!document.hidden) sincronizarFi
 addEventListener('focus', () => sincronizarFila(true));
 addEventListener('online', () => sincronizarFila(true));
 setInterval(() => { if (!document.hidden) sincronizarFila(true); }, 30000);
+
+// PWA: registra o service worker (só existe em contexto seguro: https ou localhost).
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 </script>`;

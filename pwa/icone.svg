@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#1f3a8a"/>
+  <!-- livro aberto -->
+  <path d="M96 150c56-22 112-22 160 6v226c-48-28-104-28-160-6z" fill="#ffffff"/>
+  <path d="M416 150c-56-22-112-22-160 6v226c48-28 104-28 160-6z" fill="#dbe4ff"/>
+  <!-- play -->
+  <circle cx="256" cy="268" r="66" fill="#4c8dff"/>
+  <path d="M236 232l60 36-60 36z" fill="#ffffff"/>
+</svg>
