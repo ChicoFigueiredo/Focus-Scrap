@@ -30,10 +30,15 @@ export let DB_PATH = "";
 export let REPOSITORY = "";
 export let CURSO_PASTA = "";
 
+/** Raiz do acervo de um curso (o Hub serve cursos que não são o ativo do painel). */
+export function repositorioDe(c: Curso): string {
+  return c.id === "marketing" ? join(BASE_DIR, "repository") : c.repositorio;
+}
+
 export function ativarCurso(c: Curso): void {
   CURSO = c;
   DB_PATH = join(BASE_DIR, c.banco);
-  REPOSITORY = c.id === "marketing" ? join(BASE_DIR, "repository") : c.repositorio;
+  REPOSITORY = repositorioDe(c);
   CURSO_PASTA = c.id === "marketing" ? (process.env.FOCUS_CURSO_PASTA ?? c.pasta) : c.pasta;
 }
 ativarCurso(CURSO);
@@ -76,6 +81,27 @@ export const AGENT_MAX_DOM_CHARS = Number(process.env.FOCUS_AGENT_MAX_DOM ?? 12_
 // --- Painel -------------------------------------------------------------
 export const PANEL_HOST = process.env.FOCUS_PANEL_HOST ?? "127.0.0.1";
 export const PANEL_PORT = Number(process.env.FOCUS_PANEL_PORT ?? 7788);
+
+// --- Chico Hub ("Aulas do Chico") ---------------------------------------
+// O plugin publica cursos, aulas e legendas no Gateway e recebe de volta o
+// progresso de quem assiste no celular. Desligado por padrão: sem HUB_ATIVO=1
+// o painel sobe exatamente como sempre. O segredo vem de arquivo (preferido) ou
+// variável e nunca é guardado nem registrado em log.
+export const HUB_ATIVO = process.env.HUB_ATIVO === "1";
+export const HUB_URL = process.env.HUB_URL ?? "https://hub.chicofigueiredo.com.br";
+export const HUB_PLUGIN_ID = process.env.HUB_PLUGIN_ID ?? "br.chico.aulas";
+export const HUB_CLIENT_ID = process.env.HUB_CLIENT_ID;
+export const HUB_CLIENT_SECRET = process.env.HUB_CLIENT_SECRET;
+export const HUB_CLIENT_SECRET_FILE = process.env.HUB_CLIENT_SECRET_FILE;
+/** De quanto em quanto tempo olhar o banco atrás do que mudou (captura nova, progresso feito no painel web). */
+export const HUB_CICLO_S = Number(process.env.HUB_CICLO_S ?? 60);
+/**
+ * Servidor de mídia do Hub: o Gateway busca aqui os vídeos e legendas (com
+ * Range). Escuta só em loopback por padrão e não tem login: quem chega até ele
+ * pelo túnel já é o Gateway, e só se serve o que o banco lista como aula.
+ */
+export const HUB_MIDIA_HOST = process.env.HUB_MIDIA_HOST ?? "127.0.0.1";
+export const HUB_MIDIA_PORT = Number(process.env.HUB_MIDIA_PORT ?? 7789);
 
 export const USER_AGENT =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +

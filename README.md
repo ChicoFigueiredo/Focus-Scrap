@@ -427,6 +427,15 @@ O curso de piano (Udemy) vive em `/mnt/e2/Musica/Curso-Piano-1`, com banco
   artigos, mais um `00 - Índice do curso.md`. Vídeo não é baixado (com ou sem
   DRM): para assistir offline, use o app oficial da Udemy.
 
+## Aulas do Chico (Chico Hub)
+
+O painel também é o **plugin "Aulas do Chico"** do [Chico Hub](https://github.com/chicofigueiredo/chico-hub): os cursos aparecem no app Android (celular e tablet) com player próprio (legenda liga/desliga e tamanho, 0,25× a 3×, tela cheia ao girar), e o progresso é o mesmo do painel. Código em `src/hub/`; o contrato dos documentos está no ADR-0008 do chico-hub-sdk.
+
+- **Publica**: a cada ciclo (`HUB_CICLO_S`, 60 s) monta o catálogo, a árvore de cada curso e cada aula a partir dos bancos (`focus.db`, `piano-1.db`…) e manda ao Gateway **só o que mudou** (`state/hub-publicado.json` guarda o resumo e a versão de cada documento).
+- **Mídia**: um servidor à parte (`HUB_MIDIA_PORT`, 7789, loopback) serve vídeo (com `Range`) e legenda em WebVTT em `/hub/<curso>/media|legenda/<item>`. Só sai o arquivo de um item que o banco tem como capturado. O Gateway busca aqui pelo túnel; o app nunca vê o endereço do PC.
+- **Progresso**: o app pede por ação (`course.progress`); o plugin busca a fila no Gateway (conexão de saída, sem porta aberta) e grava na tabela `progress`. O Focus-Scrap é o único dono do dado; com o PC desligado o app guarda e reenvia.
+- **Ligar**: `HUB_ATIVO=1`, `HUB_CLIENT_ID` e `HUB_CLIENT_SECRET_FILE` (arquivo modo 600, fora do repositório), emitidos na admin web do Gateway para o plugin `br.chico.aulas` (escopos `screens.publish` e `actions.consume`). Sem isso o painel sobe exatamente como antes. Veja `.env.example`.
+
 ## Instalar como aplicativo (PWA)
 
 O painel é um PWA: manifesto e ícones em `pwa/`, service worker servido em

@@ -19,6 +19,8 @@ import { BASE_DIR, CURSO, CURSO_PASTA, PANEL_HOST, REPOSITORY, ativarCurso } fro
 import { CURSOS, acharCurso, salvarAtivo, type Plataforma } from "./cursos.ts";
 import { copiaPath, sincronizarCopia } from "./backup.ts";
 import { ARQ_INDICE, ARQ_TRANSCRICAO, PASTA as PASTA_ESCRITOS, arqDisciplina } from "./escritos.ts";
+import { iniciarHub } from "./hub/ambiente.ts";
+import { caminhoLegenda as legendaDe, servirArquivo as servirDe } from "./arquivos.ts";
 import { lerTrechos, srtParaVtt } from "./legenda.ts";
 import { abrirNoSistema, caminhoDoItem, caminhoLegivel, diario, revelar } from "./revelar.ts";
 import { PAGINA } from "./panel-ui.ts";
@@ -208,52 +210,9 @@ function estadoTarefas() {
   });
 }
 
-const TIPOS: Record<string, string> = {
-  ".mp4": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",
-  ".pdf": "application/pdf", ".html": "text/html; charset=utf-8", ".srt": "text/plain; charset=utf-8",
-  ".vtt": "text/vtt; charset=utf-8", ".txt": "text/plain; charset=utf-8",
-};
-
-function mime(caminho: string): string {
-  const p = caminho.lastIndexOf(".");
-  return TIPOS[caminho.slice(p).toLowerCase()] ?? "application/octet-stream";
-}
-
-/** Serve um arquivo do acervo com suporte a Range (seek no player). */
+/** Os arquivos do curso ativo; as funções em si moram em arquivos.ts. */
 function servirArquivo(relPath: string, req: Request): Response {
-  // Impede escapar da raiz do acervo por "..".
-  const alvo = join(REPOSITORY, relPath);
-  if (!alvo.startsWith(REPOSITORY) || !existsSync(alvo)) return new Response("não encontrado", { status: 404 });
-
-  const tamanho = statSync(alvo).size;
-  const tipo = mime(alvo);
-  const range = req.headers.get("range");
-
-  if (!range) {
-    return new Response(Bun.file(alvo), {
-      headers: {
-        "Content-Type": tipo, "Content-Length": String(tamanho), "Accept-Ranges": "bytes",
-        // HTML do acervo (artigos da Udemy) abre no iframe do painel: sem script.
-        ...(tipo.startsWith("text/html") ? { "Content-Security-Policy": "script-src 'none'" } : {}),
-      },
-    });
-  }
-
-  const m = /bytes=(\d*)-(\d*)/.exec(range);
-  const inicio = m?.[1] ? Number(m[1]) : 0;
-  const fim = m?.[2] ? Number(m[2]) : tamanho - 1;
-  if (inicio >= tamanho || fim >= tamanho || inicio > fim)
-    return new Response("range inválido", { status: 416, headers: { "Content-Range": `bytes */${tamanho}` } });
-
-  return new Response(Bun.file(alvo).slice(inicio, fim + 1), {
-    status: 206,
-    headers: {
-      "Content-Type": tipo,
-      "Content-Range": `bytes ${inicio}-${fim}/${tamanho}`,
-      "Content-Length": String(fim - inicio + 1),
-      "Accept-Ranges": "bytes",
-    },
-  });
+  return servirDe(REPOSITORY, relPath, req);
 }
 
 interface LinhaArvore {
@@ -327,21 +286,8 @@ async function estadoSincronizacao() {
   };
 }
 
-/**
- * Acha a legenda de um vídeo no disco.
- *
- * O acervo guarda a legenda ao lado do vídeo, com o mesmo nome: `X.mp4` →
- * `X.srt`. Alguns itens antigos têm `.vtt`, e a transcrição por Whisper também
- * escreve `-Fala.Cronometrada.txt` — este último não serve de faixa (não tem
- * tempo de fim), mas serve de texto.
- */
 function caminhoLegenda(relPath: string): string | null {
-  const semExt = relPath.replace(/\.[^./]+$/, "");
-  for (const ext of [".srt", ".vtt"]) {
-    const p = join(REPOSITORY, semExt + ext);
-    if (existsSync(p)) return p;
-  }
-  return null;
+  return legendaDe(REPOSITORY, relPath);
 }
 
 /**
@@ -637,6 +583,8 @@ function iniciar(db: Database, porta: number): void {
     },
   });
   console.log(`painel em http://${servidor.hostname}:${servidor.port}`);
+  // "Aulas do Chico": publica os cursos no Hub e serve a mídia. Desligado sem HUB_ATIVO=1.
+  iniciarHub();
 
   // Uma cópia fresca logo na abertura — se o painel abrir depois de muito
   // tempo parado, o usuário não fica olhando para uma cópia velha até a
