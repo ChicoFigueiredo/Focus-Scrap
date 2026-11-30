@@ -46,7 +46,17 @@ export interface ServicoHub {
 }
 
 const ESPERA_ACAO_MS = 25_000;
-const SIMULTANEAS = 4;
+/**
+ * Intervalo mínimo entre dois pedidos ao Gateway. A borda (Caddy) limita por IP
+ * e o limite é dividido com o IA Monitor e com o painel: a primeira publicação
+ * (centenas de aulas) com 4 pedidos simultâneos estourou 60 pedidos em 3 s e a
+ * VPS baniu o IP de casa. Um pedido por vez, no máximo ~4 por segundo.
+ */
+export const INTERVALO_MS = 250;
+/** Falhas seguidas que encerram o ciclo (Gateway fora do ar: não adianta insistir). */
+const FALHAS_SEGUIDAS_MAX = 3;
+/** O estado em disco é salvo a cada tantos envios, para um ciclo interrompido não recomeçar do zero. */
+const SALVAR_A_CADA = 10;
 /** Depois de uma ação de progresso, republica a árvore logo (e não só no próximo ciclo). */
 const DEBOUNCE_MS = 4000;
 
@@ -66,55 +76,89 @@ export function criarServicoHub(hub: ClienteHub, o: OpcoesServico): ServicoHub {
   /** Versões só sobem; o relógio garante isso mesmo se o arquivo de estado se perder. */
   const proximaVersao = (anterior: number | undefined): number => Math.max((anterior ?? 0) + 1, Math.floor(agora() / 1000));
 
+  let pausaAte = 0;
+  let ultimoPedido = 0;
+  let desdeSalvar = 0;
+
+  /** Marca o ciclo como interrompido: o 429 pede espera, e falha em sequência para de insistir. */
+  class Interrompido extends Error {}
+
+  async function ritmo(): Promise<void> {
+    const falta = ultimoPedido + INTERVALO_MS - agora();
+    if (falta > 0) await esperar(falta);
+    ultimoPedido = agora();
+  }
+
+  function salvar(forcar: boolean): void {
+    if (desdeSalvar === 0 || (!forcar && desdeSalvar < SALVAR_A_CADA)) return;
+    o.armazem.gravar(estado());
+    desdeSalvar = 0;
+  }
+
   async function enviar<T extends { version: number }>(
-    chave: string, doc: Omit<T, "version">, publicar: (d: T) => Promise<unknown>, contagem: { enviados: number; falhas: number },
+    chave: string, doc: Omit<T, "version">, publicar: (d: T) => Promise<unknown>, contagem: Contagem,
   ): Promise<void> {
     const digest = resumirDoc(doc);
     const antes = estado()[chave];
     if (antes?.digest === digest) return;
     const version = proximaVersao(antes?.version);
+    await ritmo();
     try {
       await publicar({ ...doc, version } as T);
     } catch (e) {
       contagem.falhas++;
+      contagem.seguidas++;
+      if (e instanceof HubErro && e.status === 429) {
+        const s = e.esperarS ?? 60;
+        pausaAte = agora() + s * 1000;
+        o.log(`  hub: o Gateway pediu calma (429); pauso a publicação por ${s} s.`);
+        throw new Interrompido();
+      }
       if (contagem.falhas === 1) o.log(`  hub: não consegui publicar ${chave}: ${e instanceof HubErro ? e.message : String(e)}`);
+      if (contagem.seguidas >= FALHAS_SEGUIDAS_MAX) {
+        pausaAte = agora() + 30_000;
+        o.log(`  hub: ${FALHAS_SEGUIDAS_MAX} falhas seguidas; encerro este ciclo e tento de novo em 30 s.`);
+        throw new Interrompido();
+      }
       return;
     }
+    contagem.seguidas = 0;
     estado()[chave] = { digest, version };
     contagem.enviados++;
+    desdeSalvar++;
+    salvar(false);
   }
 
-  async function emLotes<T>(itens: T[], f: (x: T) => Promise<void>): Promise<void> {
-    let i = 0;
-    await Promise.all(Array.from({ length: Math.min(SIMULTANEAS, itens.length) }, async () => {
-      while (i < itens.length) await f(itens[i++] as T);
-    }));
-  }
+  interface Contagem { enviados: number; falhas: number; seguidas: number }
 
   async function publicarTudo(so?: string): Promise<{ enviados: number; falhas: number }> {
-    const c = { enviados: 0, falhas: 0 };
+    if (agora() < pausaAte) return { enviados: 0, falhas: 0 };
+    const c: Contagem = { enviados: 0, falhas: 0, seguidas: 0 };
     const resumos: { id: string; nome: string; plataforma: string; resumo: Resumo }[] = [];
-    const banco = o.bancos.listar();
     try {
+      const banco = o.bancos.listar();
       await enviar<{ schemaVersion: 1; iconId: string; version: number; format: "svg"; data: string }>(
         "icon", { schemaVersion: 1, iconId: ICONE_ID, format: "svg", data: o.icone() }, (d) => hub.publicarIcone(d), c);
-    } catch (e) { o.log(`  hub: ícone: ${String(e)}`); }
 
-    for (const b of banco) {
-      const { doc, resumo } = montarCurso(b.db, b.curso);
-      resumos.push({ id: b.curso.id, nome: b.curso.nome, plataforma: b.curso.plataforma, resumo });
-      if (so && so !== b.curso.id) continue;
-      const ids = b.db.query<{ id: number }, []>(`SELECT id FROM items`).all().map((r) => r.id);
-      // Aulas antes da árvore: quando o app abre uma aula da árvore ela já existe.
-      await emLotes(ids, async (id) => {
-        const aula = montarAula(b.db, b.curso, id, b.raiz);
-        if (aula) await enviar(`lesson:${b.curso.id}:${idAula(id)}`, aula, (d: { courseId: string; lessonId: string; version: number }) => hub.publicarAula(d), c);
-      });
-      await enviar(`course:${b.curso.id}`, doc, (d: { courseId: string; version: number }) => hub.publicarCurso(d), c);
+      for (const b of banco) {
+        const { doc, resumo } = montarCurso(b.db, b.curso);
+        resumos.push({ id: b.curso.id, nome: b.curso.nome, plataforma: b.curso.plataforma, resumo });
+        if (so && so !== b.curso.id) continue;
+        const ids = b.db.query<{ id: number }, []>(`SELECT id FROM items`).all().map((r) => r.id);
+        // Aulas antes da árvore: quando o app abre uma aula da árvore ela já existe. Uma por vez, no ritmo.
+        for (const id of ids) {
+          const aula = montarAula(b.db, b.curso, id, b.raiz);
+          if (aula) await enviar(`lesson:${b.curso.id}:${idAula(id)}`, aula, (d: { courseId: string; lessonId: string; version: number }) => hub.publicarAula(d), c);
+        }
+        await enviar(`course:${b.curso.id}`, doc, (d: { courseId: string; version: number }) => hub.publicarCurso(d), c);
+      }
+      await enviar("catalog", montarCatalogo(resumos), (d: { version: number }) => hub.publicarCatalogo(d), c);
+    } catch (e) {
+      if (!(e instanceof Interrompido)) throw e;
+    } finally {
+      salvar(true);
     }
-    await enviar("catalog", montarCatalogo(resumos), (d: { version: number }) => hub.publicarCatalogo(d), c);
-    if (c.enviados > 0) o.armazem.gravar(estado());
-    return c;
+    return { enviados: c.enviados, falhas: c.falhas };
   }
 
   /** Uma publicação por vez: ciclo e ação não se atropelam. */

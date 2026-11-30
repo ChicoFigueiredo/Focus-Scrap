@@ -5,7 +5,7 @@
  * publicado; o contrato aqui é o dele, rota a rota (SDK 0.3, ADR-0008), e
  * trocar quando o pacote sair é mecânico. Mesmas regras do cliente do IA
  * Monitor: o token vive só na memória, toda chamada tem prazo, e só se repete o
- * que é seguro repetir (429/502/503/504 e falha de rede).
+ * que é seguro repetir (502/503/504 e falha de rede). 429 nunca se repete aqui.
  */
 
 export type Escopo = "screens.publish" | "actions.consume";
@@ -32,13 +32,15 @@ export interface OpcoesCliente {
 export class HubErro extends Error {
   constructor(
     mensagem: string,
-    readonly detalhe: { status?: number; codigo?: string; requestId?: string; tentativas?: number } = {},
+    readonly detalhe: { status?: number; codigo?: string; requestId?: string; tentativas?: number; esperarS?: number } = {},
   ) {
     super(mensagem);
     this.name = "HubErro";
   }
   get status(): number | undefined { return this.detalhe.status; }
   get codigo(): string | undefined { return this.detalhe.codigo; }
+  /** Quanto o Gateway (ou a borda) pediu para esperar, em segundos, num 429. */
+  get esperarS(): number | undefined { return this.detalhe.esperarS; }
 }
 
 export interface AcaoHub {
@@ -68,8 +70,18 @@ export interface ClienteHub {
   responderAcao(actionRequestId: string, resultado: ResultadoAcao): Promise<"ok" | "expirada">;
 }
 
-const RETENTAVEL = new Set([429, 502, 503, 504]);
+// 429 não entra: repetir na hora só piora (o limite da borda é por IP e é dividido com outros plugins).
+// Quem chama decide esperar; aqui só se devolve o Retry-After.
+const RETENTAVEL = new Set([502, 503, 504]);
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+/** Retry-After em segundos (número ou data), entre 5 s e 15 min; sem o cabeçalho, 60 s. */
+export function esperaPedida(h: string | null): number {
+  const n = Number(h);
+  let s = 60;
+  if (h && Number.isFinite(n) && n > 0) s = n;
+  else if (h) { const t = Date.parse(h); if (!Number.isNaN(t)) s = Math.ceil((t - Date.now()) / 1000); }
+  return Math.min(900, Math.max(5, s));
+}
 const curto = (t: unknown, max = 200): string | undefined =>
   typeof t === "string" ? t.replace(/[\r\n\t]+/g, " ").slice(0, max) : undefined;
 
@@ -173,6 +185,7 @@ export function criarClienteHub(o: OpcoesCliente): ClienteHub {
         ...(curto(e.code, 60) ? { codigo: curto(e.code, 60) as string } : {}),
         ...(curto(e.requestId, 80) ? { requestId: curto(e.requestId, 80) as string } : {}),
         tentativas: tentativa,
+        ...(r.status === 429 ? { esperarS: esperaPedida(r.headers.get("retry-after")) } : {}),
       });
       if (!RETENTAVEL.has(r.status) || tentativa >= maxTentativas) throw erro;
       ultimo = erro;

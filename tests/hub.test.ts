@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Database } from "bun:sqlite";
 import { connect, upsertDiscipline, upsertItem, upsertModule, definirCaminho, marcarBaixado, aplicarSync } from "../src/db.ts";
 import { criarBancos } from "../src/hub/bancos.ts";
-import { HubErro, criarClienteHub, type AcaoHub, type ClienteHub } from "../src/hub/cliente.ts";
+import { HubErro, criarClienteHub, esperaPedida, type AcaoHub, type ClienteHub } from "../src/hub/cliente.ts";
 import { itemDeAula, lerProgressoAcao, montarAula, montarCatalogo, montarCurso } from "../src/hub/documentos.ts";
 import { criarManipuladorMidia } from "../src/hub/midia.ts";
 import { criarServicoHub, type Publicados } from "../src/hub/servico.ts";
@@ -180,12 +180,17 @@ const acao = (params: Record<string, string | number | boolean | null>, actionId
 function servicoDe(hub: ClienteHub, db: Database, raiz: string, t = { v: 1_800_000_000_000 }) {
   let salvo: Publicados = {};
   const logs: string[] = [];
+  const esperas: number[] = [];
+  const gravacoes: number[] = [];
   const s = criarServicoHub(hub, {
-    bancos: bancosDe(db, raiz), armazem: { ler: () => salvo, gravar: (p) => { salvo = JSON.parse(JSON.stringify(p)); } },
+    bancos: bancosDe(db, raiz),
+    armazem: { ler: () => salvo, gravar: (p) => { salvo = JSON.parse(JSON.stringify(p)); gravacoes.push(Object.keys(salvo).length); } },
     icone: () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>`,
     cicloS: 60, log: (l) => logs.push(l), agora: () => t.v,
+    // O relógio de teste só anda quando o serviço espera: assim o ritmo fica observável.
+    esperar: async (ms) => { esperas.push(ms); t.v += ms; },
   });
-  return { s, logs, t, salvo: () => salvo };
+  return { s, logs, t, esperas, gravacoes, salvo: () => salvo };
 }
 
 describe("serviço", () => {
@@ -208,6 +213,69 @@ describe("serviço", () => {
     expect(f.pub.some((p) => p.tipo === "aula")).toBe(false);
   });
 
+  test("publica um pedido por vez, com pelo menos 250 ms entre eles", async () => {
+    const { db, raiz } = cenario();
+    const f = hubFalso();
+    const { s, esperas } = servicoDe(f.hub, db, raiz);
+    await s.publicar();
+    expect(f.pub.length).toBe(6);
+    // 6 pedidos: o primeiro pode sair na hora (o relógio de teste já está adiante), os outros esperam o intervalo.
+    expect(esperas.filter((ms) => ms >= 200).length).toBeGreaterThanOrEqual(5);
+    expect(Math.max(...esperas)).toBeLessThanOrEqual(250);
+  });
+
+  test("429 interrompe o ciclo, respeita o Retry-After e retoma depois", async () => {
+    const { db, raiz } = cenario();
+    const f = hubFalso();
+    let negar = true;
+    const original = f.hub.publicarAula;
+    f.hub.publicarAula = async (d) => {
+      if (negar) throw new HubErro("Too many requests", { status: 429, esperarS: 120 });
+      return original(d);
+    };
+    const t = { v: 1_800_000_000_000 };
+    const { s, logs } = servicoDe(f.hub, db, raiz, t);
+    const r1 = await s.publicar();
+    expect(f.pub.map((p) => p.tipo)).toEqual(["icone"]); // parou no primeiro 429, sem insistir
+    expect(r1.falhas).toBe(1);
+    expect(logs.join("\n")).toContain("pauso a publicação por 120 s");
+    negar = false;
+    f.pub.length = 0;
+    t.v += 60_000; // ainda dentro da pausa: nada sai
+    expect((await s.publicar()).enviados).toBe(0);
+    expect(f.pub).toHaveLength(0);
+    t.v += 70_000; // passou os 120 s
+    expect((await s.publicar()).enviados).toBeGreaterThan(0);
+    expect(f.pub.map((p) => p.tipo)).toContain("catalogo");
+  });
+
+  test("Gateway fora do ar: três falhas seguidas encerram o ciclo", async () => {
+    const { db, raiz } = cenario();
+    const f = hubFalso();
+    f.derrubar(true);
+    let tentativas = 0;
+    for (const k of ["publicarIcone", "publicarAula", "publicarCurso", "publicarCatalogo"] as const) {
+      const orig = f.hub[k] as (d: never) => Promise<unknown>;
+      (f.hub as unknown as Record<string, unknown>)[k] = async (d: never) => { tentativas++; return orig(d); };
+    }
+    const { s } = servicoDe(f.hub, db, raiz);
+    const r = await s.publicar();
+    expect(tentativas).toBe(3);
+    expect(r.falhas).toBe(3);
+  });
+
+  test("salva o estado durante o ciclo, e não só no fim", async () => {
+    const { db, raiz, } = cenario();
+    // 30 aulas a mais: passam de 10 envios.
+    const mod = db.query<{ id: number }, []>(`SELECT id FROM modules LIMIT 1`).get()!.id;
+    for (let i = 10; i < 40; i++) upsertItem(db, { module_id: mod, kind: "pdf", position: i, title: `Slide ${i}`, source_url: "u" });
+    const f = hubFalso();
+    const { s, gravacoes } = servicoDe(f.hub, db, raiz);
+    await s.publicar();
+    expect(gravacoes.length).toBeGreaterThanOrEqual(4);
+    expect(gravacoes[0]).toBeLessThan(gravacoes.at(-1)!);
+  });
+
   test("a versão sempre sobe, mesmo com o relógio parado", async () => {
     const { db, raiz, v1 } = cenario();
     const f = hubFalso();
@@ -223,7 +291,8 @@ describe("serviço", () => {
   test("Gateway fora do ar: conta falha, não grava o resumo e tenta de novo depois", async () => {
     const { db, raiz } = cenario();
     const f = hubFalso();
-    const { s, logs, salvo } = servicoDe(f.hub, db, raiz);
+    const t = { v: 1_800_000_000_000 };
+    const { s, logs, salvo } = servicoDe(f.hub, db, raiz, t);
     f.derrubar(true);
     const r = await s.publicar();
     expect(r.enviados).toBe(0);
@@ -231,6 +300,8 @@ describe("serviço", () => {
     expect(Object.keys(salvo())).toHaveLength(0);
     expect(logs[0]).toContain("não consegui publicar");
     f.derrubar(false);
+    expect((await s.publicar()).enviados).toBe(0); // ainda na pausa de 30 s
+    t.v += 31_000;
     expect((await s.publicar()).enviados).toBeGreaterThan(0);
   });
 
@@ -288,6 +359,22 @@ describe("cliente do Gateway", () => {
     expect(() => criarClienteHub({ ...base, url: "http://hub.example" })).toThrow();
     expect(() => criarClienteHub({ ...base, url: "https://u:p@hub.example" })).toThrow();
     expect(() => criarClienteHub({ ...base, url: "http://127.0.0.1:8080" })).not.toThrow();
+  });
+
+  test("429 não é repetido e devolve o Retry-After", async () => {
+    let n = 0;
+    const { hub } = montar((url) => {
+      if (url.endsWith("/oauth/token")) return token();
+      n++;
+      return resp(429, { code: "RATE_LIMITED" }, { "retry-after": "90" });
+    });
+    const e = (await hub.publicarCatalogo({ version: 1 }).catch((x) => x)) as HubErro;
+    expect(n).toBe(1);
+    expect(e.status).toBe(429);
+    expect(e.esperarS).toBe(90);
+    expect(esperaPedida(null)).toBe(60);
+    expect(esperaPedida("1")).toBe(5);
+    expect(esperaPedida("99999")).toBe(900);
   });
 
   test("pede token uma vez, reaproveita, e publica com Idempotency-Key", async () => {
