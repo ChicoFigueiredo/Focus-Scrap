@@ -29,6 +29,14 @@ TUNEL_USER=tunel
 # FOCUS_PANEL_PORT do .env — é o pareamento que faz a coisa toda funcionar.
 PORTA=17788
 
+# Mídia das "Aulas do Chico" (Chico Hub): segunda porta do mesmo túnel. Na VPS
+# ela só escuta no loopback, e o hub-aulas-midia.socket (passo 5) a leva à rede
+# Docker do Gateway do Hub. ATENÇÃO: o servidor do lado de cá NÃO TEM LOGIN.
+PORTA_MIDIA_VPS=17791
+PORTA_MIDIA_LOCAL=7789          # tem de bater com o HUB_MIDIA_PORT do .env
+HUB_REDE=10.89.51.0/24          # rede Docker do Gateway (compose.yml do chico-hub)
+HUB_REDE_GATEWAY=10.89.51.1     # onde o container enxerga o host
+
 # Quem digita a senha no navegador.
 USUARIO_PAINEL=chico
 # (EMAIL_CERT, que só servia ao certbot, saiu: o Caddy emite o certificado sozinho.)
