@@ -23,8 +23,11 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-# -N: nenhum shell do outro lado, só a porta. A chave é restrita na VPS a
-#     exatamente este encaminhamento — não serve para mais nada.
+# -N: nenhum shell do outro lado, só as portas. A chave é restrita na VPS a
+#     exatamente estes dois encaminhamentos — não serve para mais nada.
+# $PORTA é o painel. $PORTA_MIDIA_VPS -> $PORTA_MIDIA_LOCAL é a mídia das "Aulas do Chico" (Chico Hub):
+#     esse servidor NÃO TEM LOGIN, só atende itens capturados do banco. Na VPS
+#     ele escuta no loopback e o hub-aulas-midia.socket o leva à rede do Hub.
 # ExitOnForwardFailure: se a $PORTA de lá já estiver ocupada, morre em vez de
 #     ficar de pé fingindo que funciona; o Restart tenta de novo em seguida.
 # ServerAlive*: derruba em ~90s de silêncio. É o que refaz o túnel sozinho
@@ -37,6 +40,7 @@ ExecStart=/usr/bin/ssh -NT \\
   -o ServerAliveCountMax=3 \\
   -o StrictHostKeyChecking=accept-new \\
   -R $PORTA:127.0.0.1:$PORTA \\
+  -R $PORTA_MIDIA_VPS:127.0.0.1:$PORTA_MIDIA_LOCAL \\
   $TUNEL_USER@$TUNEL_HOST
 Restart=always
 RestartSec=10

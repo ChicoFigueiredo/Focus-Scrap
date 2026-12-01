@@ -67,6 +67,7 @@ cd infra/remote
 ./2-vps-usuario.sh      # usuário 'tunel' na VPS, sem shell, chave trancada
 ./3-vps-caddy.sh        # site e senha no Caddy — imprime a senha no fim
 ./4-servico-local.sh    # túnel e painel como serviços do systemd
+./5-vps-midia-hub.sh    # só para o Chico Hub: mídia das Aulas até o Gateway
 ./verificar.sh          # confere a corrente inteira
 ```
 
@@ -80,8 +81,49 @@ imprime a senha uma única vez — depois dela só resta o bcrypt na VPS.
 | `2-vps-usuario.sh` | cria o usuário `tunel` com a chave restrita |
 | `3-vps-caddy.sh` | copia o site para o Caddy, grava a senha (`focus.auth`), valida e recarrega |
 | `4-servico-local.sh` | escreve e liga o `focus-tunel` e o `focus-painel` |
+| `5-vps-midia-hub.sh` | units `hub-aulas-midia` e regra do `ufw` (mídia das Aulas) |
 | `verificar.sh` | diagnóstico elo por elo |
 | `../caddy/focus.chicofigueiredo.com.br.caddy` | o site do Caddy, copiado para `/etc/caddy/sites/` pelo passo 3 (sem segredo) |
+
+## Mídia das Aulas (Chico Hub)
+
+Com `HUB_ATIVO=1`, o Gateway do Hub busca vídeo, legenda e PDF neste PC:
+
+```
+container do Hub ─▶ 10.89.51.1:17791 ─▶ 127.0.0.1:17791 (túnel) ─▶ 127.0.0.1:7789 aqui
+                    hub-aulas-midia      focus-tunel.service       servidor de mídia
+                    (systemd + ufw)
+```
+
+**O servidor de mídia não tem login.** Ele só entrega arquivo de item que o banco
+do curso tem como capturado, e o que o protege é o alcance: loopback aqui,
+loopback na ponta do túnel e, dali em diante, só a rede Docker do Hub
+(`10.89.51.0/24`). Não troque o endereço por `0.0.0.0`.
+
+São quatro ajustes, todos nos passos acima (valores em `config.sh`):
+
+| Onde | O quê | Passo |
+|---|---|---|
+| VPS, `authorized_keys` do `tunel` | `permitlisten` também para a 17791 | 2 |
+| PC, `focus-tunel.service` | `-R 17791:127.0.0.1:7789` | 4 |
+| VPS, `hub-aulas-midia.socket` e `.service` | repasse de `10.89.51.1:17791` ao loopback | 5 |
+| VPS, `ufw` | entrada na 17791 só da rede do Hub | 5 |
+
+Rode o passo 2 antes do 4: com `ExitOnForwardFailure`, pedir uma porta que a
+chave não libera derruba o túnel inteiro, **painel junto**. O endereço
+`http://10.89.51.1:17791` é gravado na admin do Hub (`media-upstream` do plugin
+`br.chico.aulas`).
+
+Conferir, de dentro do container (404 quer dizer que a corrente está de pé):
+
+```bash
+ssh root@ssh.chico-figueiredo.com.br \
+  'docker exec chico-hub-staging wget -S -T 8 -O /dev/null http://10.89.51.1:17791/'
+```
+
+Timeout é o `ufw`; conexão cortada é o PC desligado ou o painel sem `HUB_ATIVO=1`.
+A publicação dos cursos usa o endereço público do Hub, que limita pedidos por IP;
+o Focus-Scrap envia um por vez e para no primeiro 429.
 
 ## As três decisões que valem explicar
 
@@ -94,9 +136,10 @@ a configuração de outro site. A decisão está no ADR 0003 do repo da VPS.
 
 **Por que um usuário sem shell.** A chave do túnel fica guardada num serviço que
 reconecta sozinho a noite toda. Ela é um par novo (não a sua chave de root) e no
-`authorized_keys` vai com `restrict,port-forwarding,permitlisten="17788"`: sem
-shell, sem agente, sem X11, sem TTY, e sem poder escutar em outra porta. De
-posse dela, o que se alcança é um painel que ainda pede senha.
+`authorized_keys` vai com `restrict,port-forwarding` e `permitlisten` só para a
+17788 e a 17791: sem shell, sem agente, sem X11, sem TTY, e sem poder escutar em
+outra porta. De posse dela, dá para ocupar essas duas portas no loopback da VPS,
+e mais nada.
 
 **Por que só leitura de fora.** O painel dispara scrape, transcrição e abre
 arquivo no Explorer. Nada disso faz sentido a partir do tablet, e tudo isso é
