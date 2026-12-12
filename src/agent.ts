@@ -18,10 +18,10 @@
  */
 import type { Database } from "bun:sqlite";
 
-import { AGENT_MODEL, BASE_DIR, OPENROUTER_API_KEY } from "./config.ts";
+import { AGENT_MODEL, AGENT_URL, BASE_DIR, OPENROUTER_API_KEY } from "./config.ts";
 import { log, padraoSalvo, salvarPadrao } from "./db.ts";
 
-const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
+const ENDPOINT = `${AGENT_URL}/chat/completions`;
 
 const SISTEMA = `Você recebe dois trechos de um material didático e a quantidade N de videoaulas do módulo.
 

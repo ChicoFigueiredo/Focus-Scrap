@@ -73,7 +73,10 @@ export const STORAGE_STATE = {
 export type Target = keyof typeof STORAGE_STATE;
 
 // --- Agente (decisões não-determinísticas na página) --------------------
-export const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY ?? "";
+// FOCUS_AGENT_URL aponta o agente para o IA Hub (http://cerebro...:4000/v1, chave em
+// FOCUS_AGENT_KEY e modelo nuvem-gpt-4o-mini). Vazio = OpenRouter direto, como antes.
+export const AGENT_URL = (process.env.FOCUS_AGENT_URL ?? "https://openrouter.ai/api/v1").replace(/\/+$/, "");
+export const OPENROUTER_API_KEY = process.env.FOCUS_AGENT_KEY || (process.env.OPENROUTER_API_KEY ?? "");
 export const AGENT_MODEL = process.env.FOCUS_AGENT_MODEL ?? "openai/gpt-4o-mini";
 /** DOM podado enviado ao modelo é truncado neste limite (custo por chamada). */
 export const AGENT_MAX_DOM_CHARS = Number(process.env.FOCUS_AGENT_MAX_DOM ?? 12_000);

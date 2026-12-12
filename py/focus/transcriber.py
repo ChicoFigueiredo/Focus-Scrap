@@ -10,11 +10,22 @@ que o acervo usa: `.srt`, `-Fala.Cronometrada.txt` e `.txt`.
 
 `faster-whisper` e `torch` estão no extra `gpu` do pyproject; se não estiverem
 instalados, o worker registra e segue sem transcrever, em vez de quebrar.
+
+Com `FOCUS_WHISPER_URL` (o miolo do IA Hub, `http://cerebro...:8010`) a transcrição
+vai ao Hub: o áudio é extraído com ffmpeg em partes de 15 min (bem abaixo dos 25 MB
+que o Hub aceita) e os trechos voltam com o tempo somado. Sem a variável, volta à
+GPU local.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
+import subprocess
+import tempfile
 from pathlib import Path
+from types import SimpleNamespace
+
+import requests
 
 from . import config, db
 
@@ -47,6 +58,50 @@ def _carregar_modelo():
 
     modelo = WhisperModel(config.WHISPER_MODEL, device="cuda", compute_type=config.WHISPER_COMPUTE)
     return BatchedInferencePipeline(model=modelo)
+
+
+PARTE_S = 900  # 15 min de mp3 mono a 48 kbps: ~5,4 MB por parte
+
+
+class _PipelineHub:
+    """Mesmo `transcribe()` do faster-whisper, feito pelo IA Hub."""
+
+    def transcribe(self, caminho: str, language: str | None = None, **_):
+        with tempfile.TemporaryDirectory(prefix="focus-hub-") as tmp:
+            subprocess.run(
+                ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", caminho, "-vn", "-ac", "1",
+                 "-ar", "16000", "-c:a", "libmp3lame", "-b:a", "48k", "-f", "segment",
+                 "-segment_time", str(PARTE_S), f"{tmp}/parte%04d.mp3"],
+                check=True,
+            )
+            trechos, inicio = [], 0.0
+            for parte in sorted(Path(tmp).glob("parte*.mp3")):
+                with parte.open("rb") as f:
+                    r = requests.post(
+                        f"{config.WHISPER_URL}/v1/audio/transcriptions",
+                        headers={"Authorization": f"Bearer {config.HUB_KEY}"},
+                        data={"model": config.WHISPER_HUB_MODEL,
+                              "response_format": "verbose_json",
+                              **({"language": language} if language else {})},
+                        files={"file": (parte.name, f, "audio/mpeg")},
+                        timeout=3600,
+                    )
+                r.raise_for_status()
+                corpo = r.json()
+                for s in corpo.get("segments") or []:
+                    trechos.append(SimpleNamespace(
+                        text=s["text"], start=inicio + s["start"], end=inicio + s["end"]))
+                inicio += _duracao(parte)
+            return trechos, None
+
+
+def _duracao(arquivo: Path) -> float:
+    saida = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json",
+         str(arquivo)],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    return float(json.loads(saida)["format"]["duration"])
 
 
 def _hms(segundos: float, virgula: bool = True) -> str:
@@ -100,7 +155,7 @@ def rodar(conn: sqlite3.Connection, limite: int | None = None) -> int:
         return 0
 
     try:
-        pipeline = _carregar_modelo()
+        pipeline = _PipelineHub() if config.WHISPER_URL else _carregar_modelo()
     except Exception as e:
         db.log(conn, "error", "transcriber",
                f"GPU indisponível ({e}) — instale o extra: uv sync --extra gpu")
