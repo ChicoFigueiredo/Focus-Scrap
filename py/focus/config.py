@@ -70,6 +70,11 @@ WHISPER_COMPUTE = ENV.get("FOCUS_WHISPER_COMPUTE", "float16")   # RTX 4080 aguen
 WHISPER_BATCH = int(ENV.get("FOCUS_WHISPER_BATCH", "16"))
 WHISPER_BEAM = 5
 WHISPER_LANGUAGE = ENV.get("FOCUS_WHISPER_LANGUAGE", "pt")
+# IA Hub (cerebro): com FOCUS_WHISPER_URL, a transcrição vai ao Hub em vez da GPU
+# local. Vazio = faster-whisper local, como antes.
+WHISPER_URL = ENV.get("FOCUS_WHISPER_URL", "").rstrip("/")
+WHISPER_HUB_MODEL = ENV.get("FOCUS_WHISPER_HUB_MODEL", "transcricao")
+HUB_KEY = ENV.get("FOCUS_HUB_KEY", "")
 
 
 def ensure_dirs() -> None:
